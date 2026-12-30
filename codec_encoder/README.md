@@ -95,7 +95,7 @@ HM / 원본 FPS / GOP 8 Hierarchical B / Intra Period 32 / Closed GOP / Base QP 
 | Baseline Sampling FPS | 2 (Codec Encoder는 원본 FPS의 모든 프레임을 처리) |
 | Baseline Visual Tokens / Total Input Tokens | 12,384 / 12,576 |
 | Baseline Tensor Shape / Visual Feature Reinjection | PASS / PASS |
-| 원본 FPS, 해상도, 길이, 프레임 수 | 파일 확보 후 기록 |
+| 원본 영상 | H.264, 1920×1080, 25 FPS, 11.96초, 299프레임 (팀 공유 ffprobe 결과, 파일 확보 후 재확인) |
 
 Baseline 항목은 팀에서 공유한 결과이며 이 모듈에서 다시 실행한 값이 아니다.
 공식 배포처: Hugging Face `zai-org/MotionBench`의 `MotionBench/self-collected/xd9PcJ52osNgWGHa.mp4` (라이선스 표기 CC BY-NC-SA 4.0). 영상은 저장소에 올리지 않는다.
