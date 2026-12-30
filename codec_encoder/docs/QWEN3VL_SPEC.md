@@ -1,5 +1,7 @@
 # Qwen3-VL-2B 구조 확인 (체크리스트 5번, 2026-12-16)
 
+> 2026-12-31 갱신: 현재 팀 후보는 인코더·Attention 512차원, 마지막 Projector에서 2048차원이다. 아래의 d = 2048 결론은 Attention과 Projector를 거치지 않고 LLM에 바로 넣는 시험용 설정이며, 보존한다.
+
 ## 근거 (직접 읽은 원문)
 - 설정: https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct/raw/main/config.json
 - 전처리: 같은 저장소의 preprocessor_config.json, video_preprocessor_config.json
@@ -53,7 +55,7 @@
 - LLM: `model.model.language_model` (Qwen3VLTextModel)
 - 비디오 토큰 삽입: `Qwen3VLModel.forward`의 `get_video_features` → `get_placeholder_mask` → `masked_scatter`
 - 로드: `Qwen3VLForConditionalGeneration.from_pretrained("Qwen/Qwen3-VL-2B-Instruct", dtype=torch.float16)` (T4 기준)
-- 실행 확인 스크립트: `codec_test/check_qwen3vl.py` (Kaggle GPU, 인터넷 켜기). 설정값 대조, 모듈 경로·파라미터 수, 비전 인코더 단독 shape, Δ-토큰 8개를 텍스트 임베딩 사이에 넣어 LLM 통과, 프로세서 경로의 비디오 토큰 수를 확인한다. 결과는 아래 6절에 기록.
+- 실행 확인 스크립트: `codec_encoder/check_qwen3vl.py` (Kaggle GPU, 인터넷 켜기). 설정값 대조, 모듈 경로·파라미터 수, 비전 인코더 단독 shape, Δ-토큰 8개를 텍스트 임베딩 사이에 넣어 LLM 통과, 프로세서 경로의 비디오 토큰 수를 확인한다. 결과는 아래 6절에 기록.
 
 ## 6. 실행 확인 결과 (Kaggle Tesla T4, torch 2.11.0, transformers 5.20.2, fp16, 2026-12-16)
 

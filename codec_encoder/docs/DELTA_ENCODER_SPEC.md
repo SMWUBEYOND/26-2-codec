@@ -1,5 +1,7 @@
 # CoPE Δ-Encoder 재구현 사양표
 
+> 원본 CoPE의 공식 구현이 아니라 논문을 보고 만든 CoPE 방식 인코더다. 512차원 출력(팀 후보)은 아직 추가하지 않았다.
+
 근거 문서: Sarkar et al., "CoPE-VideoLM", arXiv 2602.13191v2 — 3.2절(Eq. 2, 4, 5, 6), 부록 B, Fig. 3 캡션
 코드: `cope_delta_encoder.py`
 
