@@ -2,7 +2,7 @@
 
 HEVC 영상에서 Motion Vector(MV), Residual, Metadata를 뽑아 프레임당 8개의 Codec Token을 만드는 모듈이다.
 
-> **상태 (2026-12-31):** HM 18.0 인코딩과 cv_reader 추출을 224×224 합성 영상으로 확인했다. Pilot 영상 인코딩, 실제 신호를 인코더에 연결하는 일, 512차원 설정, 학습은 아직 하지 않았다.
+> **상태 (2026-12-31):** HM 18.0 인코딩과 cv_reader 추출을 합성 영상과 Pilot 영상 앞 96프레임(224×224)으로 확인했다. Pilot 전체 인코딩과 해상도 비교, 실제 신호를 인코더에 연결하는 일, 512차원 설정, 학습은 아직 하지 않았다.
 
 ## 파일
 
@@ -13,6 +13,9 @@ HEVC 영상에서 Motion Vector(MV), Residual, Metadata를 뽑아 프레임당 8
 | `check_hevc_inputs.py` | MV·Residual shape와 NAL TemporalId 확인 | x265 영상 |
 | `docker/Dockerfile` | HM + cv_reader + CPU PyTorch 환경 | 빌드 성공 |
 | `check_codec_env.py` | 위 환경 전체 확인 | 24/24 PASS |
+| `hm_config.cfg` | 공통 HM 설정 (공식 GOP 8 설정 위에 덮어씀) | Pilot 96프레임 |
+| `hm_encode.py` | 영상 → HM bitstream, 시간·크기·PSNR 기록 | Pilot 96프레임 |
+| `compare_gop_modes.py` | Closed GOP 방식 비교 | Pilot 96프레임 |
 | `check_qwen3vl.py` | Qwen3-VL-2B 구조와 토큰 연결 확인 | transformers 5.20.2. 팀 버전 4.57.6에서는 미실행 |
 | `docs/DELTA_ENCODER_SPEC.md` | 인코더 사양과 논문 근거 | |
 | `docs/QWEN3VL_SPEC.md` | Qwen3-VL-2B 구조 확인 결과 | |
@@ -27,6 +30,12 @@ Docker로 HM과 cv_reader 환경을 만들고 확인한다. 저장소 최상위 
 ```bash
 docker build -f codec_encoder/docker/Dockerfile -t beyond-codec codec_encoder
 docker run --rm -v "${PWD}:/work" -w /work/codec_encoder beyond-codec python check_codec_env.py /work/outputs/env_check
+```
+
+HM 인코딩 (`data/`와 `outputs/`는 Git에서 제외):
+
+```bash
+docker run --rm -v "${PWD}:/work" -w /work/codec_encoder beyond-codec python hm_encode.py /work/data/pilot/xd9PcJ52osNgWGHa.mp4 /work/outputs/pilot_224 --size 224x224
 ```
 
 Docker 없이 개별로 실행할 때:
@@ -103,8 +112,24 @@ HM 공식 `cfg/misc/encoder_randomaccess_main_GOP8.cfg`에 QP 27, Intra Period 3
 | cv_reader와 HM 디코더 비교 | POC, 프레임 유형, 블록별 참조 POC 모두 일치 |
 | MV 정답 비교 (프레임당 1.25, 0.5 화소 이동) | 63,444 / 63,532 블록 일치 (99.86%) |
 
-- 이 설정 그대로는 Open GOP이다. 경계 앞 B-frame 14장이 RASL로 나왔다. Closed GOP 방식은 다음 단계에서 정한다.
+- 이 설정 그대로는 Open GOP이다. 경계 앞 B-frame 14장이 RASL로 나왔다. 아래의 방식으로 Closed GOP를 만든다.
 - TemporalId 0인 B-frame(POC 8 등)은 L1도 과거 프레임을 참조한다. L1을 항상 미래로 가정하면 안 된다. 방향은 `ref_poc - poc`로 판단한다.
+
+## Closed GOP 방식 비교 (2026-12-31, Pilot 앞 96프레임, 224×224)
+
+`compare_gop_modes.py` 결과. GOP는 화면 순서로 I-frame부터 다음 I-frame 직전까지 32프레임이다. "경계를 넘는 프레임"은 실제 블록이 다른 GOP를 참조한 프레임 수다.
+
+| 방식 | 경계를 넘는 프레임 | 파일 크기 | PSNR-Y | 인코딩 시간 (3개 동시 실행) |
+|---|---|---|---|---|
+| open (HM 기본, CRA) | 8 | 38,405 B | 39.07 dB | 51.7초 |
+| idr (`DecodingRefreshType 2`) | 9 | 38,919 B | 38.95 dB | 52.4초 |
+| **segment (32프레임씩 따로)** | **0** | 38,903 B | 38.86 dB | 20.0초 |
+
+- IDR로 바꿔도 I-frame 직전 B-frame 7장은 다음 I-frame을 참조하고, 자기 GOP의 앞쪽 프레임과는 연결이 끊긴다.
+- segment의 비용은 open 대비 크기 +1.3%, PSNR -0.21 dB이다. TemporalId 분포(12 / 12 / 24 / 48)는 세 방식이 같다.
+- `hm_encode.py`의 기본값은 segment다. 이어 붙인 파일 하나를 HM 디코더와 cv_reader가 모두 정상으로 읽었다.
+- POC는 GOP마다 0부터 다시 시작한다. 참조 프레임 번호는 `frame_idx + (ref_poc - poc)`로 구한다.
+- 시간은 Docker CPU 12개 제한에서 세 방식을 동시에 돌린 값이라 정밀한 속도 비교가 아니다.
 
 ## 인코딩 설정 (팀 결정)
 
