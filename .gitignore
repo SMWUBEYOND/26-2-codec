@@ -1,0 +1,25 @@
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.env
+
+# 영상·비트스트림·모델·추출 결과는 저장소에 올리지 않는다 (경로와 버전만 기록)
+data/
+outputs/
+checkpoints/
+*.mp4
+*.mkv
+*.avi
+*.webm
+*.yuv
+*.hevc
+*.h265
+*.bin
+*.bit
+*.pt
+*.pth
+*.npy
+*.npz
+*.safetensors
+*.pdf
+*.log
