@@ -3,7 +3,7 @@
 사용법: Compressed_Video_Reader 폴더를 넘긴다 (install.sh 로 FFmpeg 소스가 받아지고 패치가 복사된 뒤).
     python cv_reader_fix.py <OneVision-Encoder/llava_next/Compressed_Video_Reader>
 고치는 파일: ffmpeg/ffmpeg_source/libavcodec/{hevcdec.c, hevcdec.h, hevc_refs.c}, src/cv_reader/h264_api.cpp
-수정은 2단계이고 단계마다 표시(marker)가 있어, 이미 적용된 단계는 건너뛴다.
+수정은 3단계이고 단계마다 표시(marker)가 있어, 이미 적용된 단계는 건너뛴다.
 바꿀 위치를 정확히 1번씩 찾지 못하면 아무것도 쓰지 않고 멈춘다.
 
 고치는 것 (근거는 README.md 5절)
@@ -27,6 +27,11 @@
      "ref_idx" (H/4, W/4, 2) int32 : [L0, L1] 참조 목록 안 번호, 없으면 -1
      "ref_poc" (H/4, W/4, 2) int32 : [L0, L1] 참조 프레임 POC, ref_idx == -1 이면 의미 없음(0)
      "poc"     int 또는 None       : 이 프레임의 POC (MV side-data 가 없으면 None)
+4. (3단계) MV 1/4 화소 정밀도
+   원래 "motion_vector" 는 motion >> 2 (정수 화소, 내림)라 소수부가 버려진다. 비교를 위해 그대로 둔다.
+   cv_reader (read_video_cb 경로, HEVC 만): 결과 dict 에 다음을 추가한다.
+     "motion_vector_qpel" (H/4, W/4, 4) int32 : [L0_x, L0_y, L1_x, L1_y], 1/4 화소 단위 원래 값.
+     참조가 없는 방향은 0 이므로 유효 여부는 ref_idx != -1 로 판단한다. 화소 단위 = 값 / 4.
 """
 import sys
 from pathlib import Path
@@ -254,9 +259,33 @@ EDITS2 = {
     ],
 }
 
+MARK3 = "cvr_fix3_2026_12_31"
+
+EDITS3 = {
+    "src/cv_reader/h264_api.cpp": [
+        ("        int32_t frame_poc = 0;\n",
+         "        int32_t frame_poc = 0;\n"
+         "        // %s: quarter-pel MVs (HEVC)\n"
+         "        npy_intp qpel_dims[3] = {height / 4, width / 4, 4};\n"
+         "        PyObject *qpel_obj = PyArray_ZEROS(3, qpel_dims, NPY_INT32, 0);\n"
+         "        PyArrayObject *qpel_arr = reinterpret_cast<PyArrayObject *>(qpel_obj);\n" % MARK3),
+        ("                                (int32_t)(uint32_t)(mv->flags & 0xffffffffULL);\n",
+         "                                (int32_t)(uint32_t)(mv->flags & 0xffffffffULL);\n"
+         "                            // %s\n"
+         "                            *reinterpret_cast<int32_t *>(PyArray_GETPTR3(qpel_arr, p_dst_y, p_dst_x, 2 * li)) = mv->motion_x;\n"
+         "                            *reinterpret_cast<int32_t *>(PyArray_GETPTR3(qpel_arr, p_dst_y, p_dst_x, 2 * li + 1)) = mv->motion_y;\n" % MARK3),
+        ("        PyDict_SetItemString(result, \"ref_idx\", ref_idx_obj);\n",
+         "        // %s\n"
+         "        PyDict_SetItemString(result, \"motion_vector_qpel\", qpel_obj);\n"
+         "        Py_DECREF(qpel_obj);\n"
+         "        PyDict_SetItemString(result, \"ref_idx\", ref_idx_obj);\n" % MARK3),
+    ],
+}
+
 STAGES = [
     (MARK, {"ffmpeg/ffmpeg_source/libavcodec/" + k: v for k, v in EDITS.items()}),
     (MARK2, EDITS2),
+    (MARK3, EDITS3),
 ]
 
 

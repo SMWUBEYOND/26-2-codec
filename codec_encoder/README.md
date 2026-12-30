@@ -2,15 +2,17 @@
 
 HEVC 영상에서 Motion Vector(MV), Residual, Metadata를 뽑아 프레임당 8개의 Codec Token을 만드는 모듈이다.
 
-> **상태 (2026-12-31):** 기존 x265 환경에서 추출과 가짜 입력 Forward까지 확인했다. HM 인코딩, 실제 신호 연결, 512차원 설정, 학습은 아직 하지 않았다.
+> **상태 (2026-12-31):** HM 18.0 인코딩과 cv_reader 추출을 224×224 합성 영상으로 확인했다. Pilot 영상 인코딩, 실제 신호를 인코더에 연결하는 일, 512차원 설정, 학습은 아직 하지 않았다.
 
 ## 파일
 
 | 파일 | 하는 일 | 확인된 범위 |
 |---|---|---|
 | `cope_delta_encoder.py` | CoPE-VideoLM 방식 인코더 | 가짜 입력으로 출력 `(2, 8, 2048)` |
-| `cv_reader_fix.py` | OneVision-Encoder cv_reader의 HEVC 패치 수정 | x265 영상 2개 |
+| `cv_reader_fix.py` | OneVision-Encoder cv_reader의 HEVC 패치 수정 | x265 영상, HM 합성 영상 |
 | `check_hevc_inputs.py` | MV·Residual shape와 NAL TemporalId 확인 | x265 영상 |
+| `docker/Dockerfile` | HM + cv_reader + CPU PyTorch 환경 | 빌드 성공 |
+| `check_codec_env.py` | 위 환경 전체 확인 | 24/24 PASS |
 | `check_qwen3vl.py` | Qwen3-VL-2B 구조와 토큰 연결 확인 | transformers 5.20.2. 팀 버전 4.57.6에서는 미실행 |
 | `docs/DELTA_ENCODER_SPEC.md` | 인코더 사양과 논문 근거 | |
 | `docs/QWEN3VL_SPEC.md` | Qwen3-VL-2B 구조 확인 결과 | |
@@ -19,6 +21,15 @@ HEVC 영상에서 Motion Vector(MV), Residual, Metadata를 뽑아 프레임당 8
 태그 `x265-baseline-2026-12-16`이 HM으로 바꾸기 전 상태다.
 
 ## 실행
+
+Docker로 HM과 cv_reader 환경을 만들고 확인한다. 저장소 최상위 폴더에서 실행한다.
+
+```bash
+docker build -f codec_encoder/docker/Dockerfile -t beyond-codec codec_encoder
+docker run --rm -v "${PWD}:/work" -w /work/codec_encoder beyond-codec python check_codec_env.py /work/outputs/env_check
+```
+
+Docker 없이 개별로 실행할 때:
 
 ```bash
 # 인코더 shape와 파라미터 수 (CPU 가능, torch·torchvision·numpy 필요)
@@ -42,7 +53,8 @@ python check_qwen3vl.py
 
 | 키 | Shape / dtype | 뜻 |
 |---|---|---|
-| `motion_vector` | `(H/4, W/4, 4)` int32 | `[L0_x, L0_y, L1_x, L1_y]`. 현재 정수 화소 단위 |
+| `motion_vector` | `(H/4, W/4, 4)` int32 | `[L0_x, L0_y, L1_x, L1_y]`. 정수 화소 (내림). 비교용 |
+| `motion_vector_qpel` | `(H/4, W/4, 4)` int32 | 같은 순서, 1/4 화소 단위. **이 값을 쓴다** (화소 = 값 / 4) |
 | `residual_y` | `(H, W)` uint8 | 128 + Residual. 128이 0 |
 | `ref_idx` | `(H/4, W/4, 2)` int32 | L0/L1 참조 번호. 없으면 -1 |
 | `ref_poc` | `(H/4, W/4, 2)` int32 | 참조 프레임 POC. `ref_idx == -1`이면 의미 없음 |
@@ -68,17 +80,33 @@ RGB `residual`은 색 변환을 거친 값이라 쓰지 않는다.
 | B-frame이 있으면 MV가 다른 프레임에 붙음 | 출력되는 프레임 자신의 MV를 붙임 |
 | Residual에 예측값과 루프 필터 결과가 섞임 | 예측 영역을 128로 채우고 루프 필터를 끔 |
 | 참조 정보가 출력되지 않음 | `ref_idx`, `ref_poc`, `poc` 추가 |
+| MV의 1/4 화소 정보가 버려짐 | `motion_vector_qpel` 추가 |
 
 ## 알려진 한계
 
-- MV의 1/4 화소 정보가 버려진다 (cv_reader 패치의 `motion_x >> 2`).
 - Residual이 uint8이라 ±128 근처를 넘는 값은 잘린다.
 - 인코더가 입력을 float32로 고정해, 가중치를 bfloat16으로 바꾸면 dtype이 맞지 않는다.
 - 224×224 변환, MV 크기 보정, Validity Mask가 아직 없다.
 - min-max 정규화는 움직임 0을 0이 아닌 값으로 바꿀 수 있다. 최종 방식은 보류다.
-- TemporalId와 QP는 cv_reader에서 나오지 않는다.
+- TemporalId와 QP는 cv_reader에서 나오지 않는다. NAL 헤더와 HM 디코더 로그에서 읽는다.
 
-## 인코딩 설정 (팀 결정, HM에서 확인 예정)
+## 환경 확인 결과 (2026-12-31, 합성 영상)
+
+HM 공식 `cfg/misc/encoder_randomaccess_main_GOP8.cfg`에 QP 27, Intra Period 32만 지정했다.
+
+| 항목 | 결과 |
+|---|---|
+| x265 영상 재현 | 2026-12-16 결과와 일치 (I/P/B 4/28/88, TemporalId 64/56) |
+| HM 65프레임 | I 3장, B 62장, P 없음 |
+| TemporalId (NAL = HM 디코더) | 0: 9, 1: 8, 2: 16, 3: 32 |
+| 프레임 QP | I 27, TemporalId 0~3은 28 / 29 / 30 / 31 |
+| cv_reader와 HM 디코더 비교 | POC, 프레임 유형, 블록별 참조 POC 모두 일치 |
+| MV 정답 비교 (프레임당 1.25, 0.5 화소 이동) | 63,444 / 63,532 블록 일치 (99.86%) |
+
+- 이 설정 그대로는 Open GOP이다. 경계 앞 B-frame 14장이 RASL로 나왔다. Closed GOP 방식은 다음 단계에서 정한다.
+- TemporalId 0인 B-frame(POC 8 등)은 L1도 과거 프레임을 참조한다. L1을 항상 미래로 가정하면 안 된다. 방향은 `ref_poc - poc`로 판단한다.
+
+## 인코딩 설정 (팀 결정)
 
 HM / 원본 FPS / GOP 8 Hierarchical B / Intra Period 32 / Closed GOP / Base QP 27(후보) / Rate Control 끔 / 해상도 보류
 
@@ -95,20 +123,21 @@ HM / 원본 FPS / GOP 8 Hierarchical B / Intra Period 32 / Closed GOP / Base QP 
 | Baseline Sampling FPS | 2 (Codec Encoder는 원본 FPS의 모든 프레임을 처리) |
 | Baseline Visual Tokens / Total Input Tokens | 12,384 / 12,576 |
 | Baseline Tensor Shape / Visual Feature Reinjection | PASS / PASS |
-| 원본 영상 | H.264, 1920×1080, 25 FPS, 11.96초, 299프레임 (팀 공유 ffprobe 결과, 파일 확보 후 재확인) |
+| 원본 영상 | H.264, yuv420p, 1920×1080, 25 FPS, 11.96초, 299프레임 (ffprobe로 확인) |
 
 Baseline 항목은 팀에서 공유한 결과이며 이 모듈에서 다시 실행한 값이 아니다.
 공식 배포처: Hugging Face `zai-org/MotionBench`의 `MotionBench/self-collected/xd9PcJ52osNgWGHa.mp4` (라이선스 표기 CC BY-NC-SA 4.0). 영상은 저장소에 올리지 않는다.
 
 ## 환경
 
-| 항목 | 팀 공통 (목표) | 지금까지 확인에 쓴 환경 (Kaggle) |
-|---|---|---|
-| OS | WSL Ubuntu 24.04 | Kaggle Linux |
-| Python | 3.12 | 3.13 |
-| transformers | 4.57.6 | 5.20.2 (구조 확인 시) |
-| 정밀도 | bfloat16 / SDPA | fp16 (T4는 bf16 하드웨어 미지원) |
-| GPU | RTX 3060 12GB | Tesla T4 |
-| 코덱 | HM (버전 미정) | x265 3.5, FFmpeg 5.1 기반 cv_reader |
+| 항목 | 팀 공통 | 추출용 Docker | 이전 확인 (Kaggle) |
+|---|---|---|---|
+| OS | WSL Ubuntu 24.04 | Ubuntu 24.04 | Kaggle Linux |
+| Python | 3.12 | 3.12.3 | 3.13 |
+| PyTorch / torchvision | 팀 명세 따름 | 2.15.0 / 0.29.2 (CPU) | 2.15.0 / 0.29.2 |
+| transformers | 4.57.6 | 없음 | 5.20.2 (구조 확인 시) |
+| 정밀도 | bfloat16 / SDPA | CPU float32 | fp16 (T4는 bf16 하드웨어 미지원) |
+| GPU | RTX 3060 12GB | 없음 | Tesla T4 |
+| 코덱 | HM | HM 18.0, FFmpeg 5.1 패치본 cv_reader, numpy 1.26.4 | x265 3.5, cv_reader |
 
 HM과 cv_reader는 팀 공통 `beyond` 환경과 분리한다.
