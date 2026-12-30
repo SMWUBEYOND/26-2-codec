@@ -91,7 +91,9 @@ def main():
                                  stdout=subprocess.PIPE, check=True).stdout
             return np.frombuffer(raw, np.uint8).reshape(-1, h * 3 // 2, w)[:, :h].astype(np.float32)
 
-        s, r = gray(a.video, f"scale={w}:{h}:flags=bicubic"), gray(str(Path(a.encoded) / "video.bin"), "null")
+        if max(w, h) > 448:  # 원본 해상도는 메모리를 넘으므로 둘 다 줄여서 비교
+            w, h = 448, 252
+        s, r = (gray(x, f"scale={w}:{h}:flags=bicubic") for x in (a.video, str(Path(a.encoded) / "video.bin")))
         dup = [i for i in range(1, n) if float(((s[i] - s[i - 1]) ** 2).mean()) < 1.0]
 
         def shifted(rec):
