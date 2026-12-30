@@ -40,7 +40,7 @@ def build(enc, video, video_id):
     ts = source_timestamps(video, n)
     pics, _ = parse_pictures(str(enc / "video.bin"))
     rows = parse_dec((enc / "dec.log").read_text())
-    blocks = read(enc / "video.bin")
+    blocks = read(enc / "video.bin", skip=("residual", "residual_y", "motion_vector", "motion_vector_qpel"))
     if not len(pics) == len(rows) == len(blocks) == n:
         raise RuntimeError(f"프레임 수 불일치: NAL {len(pics)}, HM {len(rows)}, cv_reader {len(blocks)}, 기대 {n}")
 

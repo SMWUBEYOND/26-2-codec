@@ -40,10 +40,11 @@ def run(cmd, log=None):
     return p.stdout
 
 
-def read(path):
+def read(path, skip=("residual",)):
+    """cv_reader 결과를 표시 순서 list 로. skip 의 키는 버린다 (RGB residual 은 쓰지 않는 값)."""
     out = []
     api.read_video_cb(str(path), lambda f: out.append({k: (np.array(v) if isinstance(v, np.ndarray) else v)
-                                                       for k, v in f.items() if k != "residual"}) and None, 0)
+                                                       for k, v in f.items() if k not in skip}) and None, 0)
     return out
 
 

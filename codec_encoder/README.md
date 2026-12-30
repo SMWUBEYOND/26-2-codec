@@ -17,13 +17,14 @@ HEVC 영상에서 Motion Vector(MV), Residual, Metadata를 뽑아 프레임당 8
 | `hm_encode.py` | 영상 → HM bitstream, 시간·크기·PSNR 기록 | Pilot 299프레임 |
 | `extract_metadata.py` | bitstream → 공통 Metadata (`docs/METADATA_FORMAT.md`) | Pilot 299프레임 |
 | `check_metadata.py` | Metadata 검사 | 20/20 PASS |
+| `compare_resolutions.py` | 해상도별 시간·크기·신호 비교 | 224 결과로 동작만 확인, 비교는 진행 중 |
 | `compare_gop_modes.py` | Closed GOP 방식 비교 | Pilot 96프레임 |
 | `check_qwen3vl.py` | Qwen3-VL-2B 구조와 토큰 연결 확인 | transformers 5.20.2. 팀 버전 4.57.6에서는 미실행 |
 | `docs/DELTA_ENCODER_SPEC.md` | 인코더 사양과 논문 근거 | |
 | `docs/QWEN3VL_SPEC.md` | Qwen3-VL-2B 구조 확인 결과 | |
 | `docs/X265_CVREADER_LOG.md` | cv_reader 설치, 문제 원인, 수정 결과 | |
 
-태그 `x265-baseline-2026-12-16`이 HM으로 바꾸기 전 상태다.
+이 브랜치의 첫 커밋이 HM으로 바꾸기 전(x265) 상태다.
 
 ## 실행
 
