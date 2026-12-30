@@ -2,7 +2,7 @@
 
 HEVC 영상에서 Motion Vector(MV), Residual, Metadata를 뽑아 프레임당 8개의 Codec Token을 만드는 모듈이다.
 
-> **상태 (2026-12-31):** HM 18.0 인코딩과 cv_reader 추출을 합성 영상과 Pilot 영상 앞 96프레임(224×224)으로 확인했다. Pilot 전체 인코딩과 해상도 비교, 실제 신호를 인코더에 연결하는 일, 512차원 설정, 학습은 아직 하지 않았다.
+> **상태 (2026-12-31):** HM 18.0 인코딩과 cv_reader 추출을 합성 영상과 Pilot 영상(299프레임, 224×224)으로 확인했고 공통 Metadata를 만들었다. 해상도 비교, 실제 신호를 인코더에 연결하는 일, 512차원 설정, 학습은 아직 하지 않았다.
 
 ## 파일
 
@@ -14,7 +14,9 @@ HEVC 영상에서 Motion Vector(MV), Residual, Metadata를 뽑아 프레임당 8
 | `docker/Dockerfile` | HM + cv_reader + CPU PyTorch 환경 | 빌드 성공 |
 | `check_codec_env.py` | 위 환경 전체 확인 | 24/24 PASS |
 | `hm_config.cfg` | 공통 HM 설정 (공식 GOP 8 설정 위에 덮어씀) | Pilot 96프레임 |
-| `hm_encode.py` | 영상 → HM bitstream, 시간·크기·PSNR 기록 | Pilot 96프레임 |
+| `hm_encode.py` | 영상 → HM bitstream, 시간·크기·PSNR 기록 | Pilot 299프레임 |
+| `extract_metadata.py` | bitstream → 공통 Metadata (`docs/METADATA_FORMAT.md`) | Pilot 299프레임 |
+| `check_metadata.py` | Metadata 검사 | 20/20 PASS |
 | `compare_gop_modes.py` | Closed GOP 방식 비교 | Pilot 96프레임 |
 | `check_qwen3vl.py` | Qwen3-VL-2B 구조와 토큰 연결 확인 | transformers 5.20.2. 팀 버전 4.57.6에서는 미실행 |
 | `docs/DELTA_ENCODER_SPEC.md` | 인코더 사양과 논문 근거 | |
@@ -36,6 +38,13 @@ HM 인코딩 (`data/`와 `outputs/`는 Git에서 제외):
 
 ```bash
 docker run --rm -v "${PWD}:/work" -w /work/codec_encoder beyond-codec python hm_encode.py /work/data/pilot/xd9PcJ52osNgWGHa.mp4 /work/outputs/pilot_224 --size 224x224
+```
+
+Metadata 추출과 검사:
+
+```bash
+docker run --rm -v "${PWD}:/work" -w /work/codec_encoder beyond-codec python extract_metadata.py /work/outputs/pilot_224 /work/data/pilot/xd9PcJ52osNgWGHa.mp4 /work/outputs/share_metadata_224 --video-id xd9PcJ52osNgWGHa
+docker run --rm -v "${PWD}:/work" -w /work/codec_encoder beyond-codec python check_metadata.py /work/outputs/share_metadata_224 --encoded /work/outputs/pilot_224 --video /work/data/pilot/xd9PcJ52osNgWGHa.mp4
 ```
 
 Docker 없이 개별로 실행할 때:
@@ -130,6 +139,17 @@ HM 공식 `cfg/misc/encoder_randomaccess_main_GOP8.cfg`에 QP 27, Intra Period 3
 - `hm_encode.py`의 기본값은 segment다. 이어 붙인 파일 하나를 HM 디코더와 cv_reader가 모두 정상으로 읽었다.
 - POC는 GOP마다 0부터 다시 시작한다. 참조 프레임 번호는 `frame_idx + (ref_poc - poc)`로 구한다.
 - 시간은 Docker CPU 12개 제한에서 세 방식을 동시에 돌린 값이라 정밀한 속도 비교가 아니다.
+
+## Pilot Metadata 결과 (2026-12-31, 299프레임, 224×224)
+
+| 항목 | 값 |
+|---|---|
+| I-frame | 0, 32, 64, 96, 128, 160, 192, 224, 256, 288 (10장). 나머지 289장은 B |
+| TemporalId 0 / 1 / 2 / 3 | 38 / 37 / 75 / 149 |
+| 참조 edge | 687개 (과거 407, 미래 280). GOP를 넘는 참조 0 |
+| 인코딩 | 97.0 kbps, PSNR-Y 38.58 dB, 10개 동시 실행 32.1초 (CPU 합계 260.7초) |
+
+원본에는 바로 앞 프레임과 사실상 같은 프레임이 12개 있다 (11, 36, 60, 84, 109, 133, 158, 182, 207, 231, 255, 280). 이 프레임의 MV와 Residual이 거의 0이어도 추출 오류가 아니다.
 
 ## 인코딩 설정 (팀 결정)
 
