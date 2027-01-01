@@ -30,7 +30,7 @@ HEVC 영상에서 Motion Vector(MV), Residual, Metadata를 뽑아 프레임당 8
 | `check_qwen3vl.py` | Qwen3-VL-2B 구조와 토큰 연결 확인 | transformers 5.20.2. 팀 버전 4.57.6에서는 미실행 |
 | `docs/DELTA_ENCODER_SPEC.md` | 인코더 사양과 논문 근거 | |
 | `docs/QWEN3VL_SPEC.md` | Qwen3-VL-2B 구조 확인 결과 | |
-| `docs/SURVEY.md` | 학습 방식 논문 3편, 학습 데이터 후보 조사와 추천 | |
+| `docs/SURVEY.md` | 학습 방식 논문 3편, 학습 데이터 후보, 저장 공간, 융합·경량 구조·계층 모델링 조사와 추천 | |
 | `docs/X265_CVREADER_LOG.md` | cv_reader 설치, 문제 원인, 수정 결과 | |
 
 이 브랜치의 첫 커밋이 HM으로 바꾸기 전(x265) 상태다.
