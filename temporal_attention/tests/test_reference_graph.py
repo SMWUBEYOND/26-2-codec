@@ -11,7 +11,8 @@ from pathlib import Path
 
 import torch
 
-from modules.metadata import load_metadata, make_dummy_metadata, pad_metadata
+from modules.metadata import (check_features, load_metadata, make_dummy_metadata, pad_metadata, select_frames,
+                              to_device)
 from modules.reference_graph import build_reference_graph, edges_from_blocks, future_mask, same_gop_mask
 
 
@@ -67,6 +68,56 @@ def test_dummy():
     print("GOP 내부·경계 구분: PASS")
 
 
+def test_gpu():
+    if not torch.cuda.is_available():
+        print("GPU: 건너뜀 (CUDA 없음)")
+        return
+
+    def check(gpu, cpu, name):
+        """gpu 가 GPU 에 있고 dtype, shape, 값이 cpu 와 같은지 확인한다."""
+        assert gpu.device.type == "cuda", f"{name}: {gpu.device}"
+        assert cpu.device.type == "cpu", f"{name}: {cpu.device}"
+        assert gpu.dtype == cpu.dtype, f"{name}: {gpu.dtype} != {cpu.dtype}"
+        assert torch.equal(gpu.cpu(), cpu), name
+
+    def check_dict(gpu, cpu):
+        assert gpu.keys() == cpu.keys()
+        for k in cpu:
+            check(gpu[k], cpu[k], k)
+
+    m = make_dummy_metadata(65)
+    g = to_device(m, "cuda")
+    check_dict(g, m)
+    print("GPU 이동, dtype 유지: PASS")
+
+    for f in (build_reference_graph, future_mask, same_gop_mask):
+        check(f(g), f(m), f.__name__)
+    print("GPU 그래프, 미래·GOP 구분 = CPU: PASS")
+
+    # GOP 하나, 띄엄띄엄 고르기, 순서 섞기. 행 번호는 list 와 GPU Tensor 둘 다 받는다
+    shuffled = torch.randperm(65, generator=torch.Generator().manual_seed(0)).tolist()
+    for rows in (list(range(32, 64)), list(range(0, 65, 2)), shuffled):
+        expected = select_frames(m, rows)
+        assert expected["reference_edges"].shape[1] > 0
+        check_dict(select_frames(g, rows), expected)
+        check_dict(select_frames(g, torch.tensor(rows, device="cuda")), expected)
+    check_dict(pad_metadata(g, 70), pad_metadata(m, 70))
+    print("GPU 프레임 선택, Padding = CPU: PASS")
+
+    x = torch.zeros(65, 8, 512)
+    valid = torch.ones(65, 8, dtype=torch.bool)
+    check_features(g, x.cuda(), valid.cuda())
+    # Metadata, Feature, Mask 중 하나만 다른 장치에 있는 경우
+    for args in ((g, x), (m, x.cuda()), (g, x.cuda(), valid), (m, x, valid.cuda())):
+        try:
+            check_features(*args)
+        except ValueError as e:
+            assert "장치" in str(e), e  # 다른 검사가 아니라 장치 검사에서 걸려야 함
+        else:
+            raise AssertionError("장치가 다른데 통과함")
+    print("GPU Codec Feature 장치 확인: PASS")
+
+
 def test_real(folder):
     folder = Path(folder)
     data = json.loads((folder / "codec_metadata.json").read_text(encoding="utf-8"))
@@ -106,6 +157,7 @@ def test_real(folder):
 
 if __name__ == "__main__":
     test_dummy()
+    test_gpu()
     if len(sys.argv) > 1:
         test_real(sys.argv[1])
     else:

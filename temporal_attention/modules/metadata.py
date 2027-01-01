@@ -186,6 +186,8 @@ def check_features(meta, codec_features, codec_valid_mask=None):
     if codec_valid_mask is not None:
         if codec_valid_mask.shape != (F, 8) or codec_valid_mask.dtype != torch.bool:
             raise ValueError("codec_valid_mask 는 [F, 8] bool 이어야 함")
+        if codec_valid_mask.device != codec_features.device:
+            raise ValueError(f"장치가 다름: Feature {codec_features.device}, Mask {codec_valid_mask.device}")
         if (codec_valid_mask & ~meta["frame_valid_mask"][:, None]).any():
             raise ValueError("padding 프레임에 유효한 토큰이 있음")
 

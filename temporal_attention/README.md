@@ -2,7 +2,7 @@
 
 Codec Token `[F, 8, 512]`과 Metadata를 받아 프레임 사이의 관계를 처리하는 모듈이다.
 
-> **상태 (2027-01-01):** Metadata 전처리, 참조 그래프, Attention 입력 확인 코드를 만들고, 더미 데이터와 Pilot 영상의 `codec_metadata.json`으로 확인했다. Codec Feature는 더미만 썼다. 실제 `codec_metadata.pt`, `block_refs.npz`, Encoder 출력으로는 아직 실행하지 않았다.
+> **상태 (2027-01-01):** Metadata 전처리, 참조 그래프, Attention 입력 확인 코드를 만들고, 더미 데이터와 Pilot 영상의 `codec_metadata.json`으로 확인했다. GPU(RTX 3060)에서는 더미 데이터로 확인했다. Codec Feature는 더미만 썼다. 실제 `codec_metadata.pt`, `block_refs.npz`, Encoder 출력으로는 아직 실행하지 않았다.
 
 ## 파일
 
@@ -11,9 +11,9 @@ Codec Token `[F, 8, 512]`과 Metadata를 받아 프레임 사이의 관계를 �
 | `modules/metadata.py` | Metadata 읽기, 정렬, 검사, GOP 구분, Padding, 더미 생성 | 구현 |
 | `modules/reference_graph.py` | 블록 참조를 프레임 단위로 집계, 참조 그래프 `[F, F]` 생성 | 구현 |
 | `modules/attention_inputs.py` | 토큰 Mask `[F, 8]`, 더미 Feature, 입력 확인, 토큰 단위 참조 Mask | 구현 |
-| `tests/test_metadata.py` | Metadata 테스트 | 통과 |
-| `tests/test_reference_graph.py` | 참조 그래프 테스트 | 더미와 실제 JSON 통과 |
-| `tests/test_attention_inputs.py` | Attention 입력 테스트 | 더미 Feature로 통과 |
+| `tests/test_metadata.py` | Metadata 테스트 | 통과 (GPU 포함) |
+| `tests/test_reference_graph.py` | 참조 그래프 테스트 | 더미(GPU 포함)와 실제 JSON 통과 |
+| `tests/test_attention_inputs.py` | Attention 입력 테스트 | 더미 Feature로 통과 (GPU 포함) |
 | `docs/` | 입력 형식 확인, 실제 참조 사례, 논문 비교 | |
 
 Attention 모듈은 구조를 공동 설계에서 정한 뒤 추가한다.

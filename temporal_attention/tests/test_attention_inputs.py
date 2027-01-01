@@ -78,7 +78,11 @@ def main():
     print("잘못된 입력 거부: PASS")
 
     if torch.cuda.is_available():
-        check(to_device(m, "cuda"), "GPU")
+        g = to_device(m, "cuda")
+        gx, gmask, gA = check(g, "GPU")
+        assert rejected(g, gx, mask, gA)          # Mask 만 CPU
+        assert rejected(g, gx, gmask, A)          # 그래프만 CPU
+        print("GPU 장치가 다른 입력 거부: PASS")
     else:
         print("GPU: 건너뜀 (CUDA 없음)")
     if len(sys.argv) > 1:
