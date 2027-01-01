@@ -2,7 +2,7 @@
 
 HEVC 영상에서 Motion Vector(MV), Residual, Metadata를 뽑아 프레임당 8개의 Codec Token을 만드는 모듈이다.
 
-> **상태 (2026-12-31):** HM 18.0 인코딩과 cv_reader 추출을 합성 영상과 Pilot 영상 전체(299프레임)로 확인했고, 공통 Metadata와 해상도 비교까지 마쳤다. 실제 신호를 인코더에 연결하는 일, 512차원 설정, 학습은 아직 하지 않았다.
+> **상태 (2026-12-31):** HM 18.0 인코딩과 cv_reader 추출을 합성 영상과 Pilot 영상 전체(299프레임)로 확인했고, 공통 Metadata, 해상도 비교, MV·Residual 값 검증까지 마쳤다. 실제 신호를 인코더에 연결하는 일, 512차원 설정, 학습은 아직 하지 않았다.
 
 ## 파일
 
@@ -19,6 +19,10 @@ HEVC 영상에서 Motion Vector(MV), Residual, Metadata를 뽑아 프레임당 8
 | `check_metadata.py` | Metadata 검사 | 20/20 PASS |
 | `compare_resolutions.py` | 해상도별 시간·크기·신호 비교 | Pilot 224 / 448 / 원본 |
 | `compare_motion_flow.py` | 해상도별 MV를 광류와 비교 | Pilot 224 / 448 / 원본 |
+| `codec_signals.py` | 신호를 224×224로 변환, MV 보정, Mask, 정규화 후보 | `check_signals.py`로 확인 |
+| `check_signals.py` | MV·Residual을 정답과 비교 | 7개 항목 통과 |
+| `analyze_signals.py` | 분포와 정규화 비교, 그림 | Pilot 448 |
+| `docs/SIGNAL_CHECK.md` | 신호 검증 결과와 정규화 추천 | |
 | `compare_gop_modes.py` | Closed GOP 방식 비교 | Pilot 96프레임 |
 | `check_qwen3vl.py` | Qwen3-VL-2B 구조와 토큰 연결 확인 | transformers 5.20.2. 팀 버전 4.57.6에서는 미실행 |
 | `docs/DELTA_ENCODER_SPEC.md` | 인코더 사양과 논문 근거 | |
@@ -104,10 +108,10 @@ RGB `residual`은 색 변환을 거친 값이라 쓰지 않는다.
 
 ## 알려진 한계
 
-- Residual이 uint8이라 ±128 근처를 넘는 값은 잘린다.
+- Residual이 uint8이라 ±128 근처를 넘는 값은 잘린다. Pilot 448에서 B 100만 화소 중 4개, I 76개라 그대로 쓴다.
 - 인코더가 입력을 float32로 고정해, 가중치를 bfloat16으로 바꾸면 dtype이 맞지 않는다.
 - 224×224 변환, MV 크기 보정, Validity Mask가 아직 없다.
-- min-max 정규화는 움직임 0을 0이 아닌 값으로 바꿀 수 있다. 최종 방식은 보류다.
+- 인코더에는 아직 min-max 정규화가 들어 있다. 움직임 0이 0이 아닌 값으로 바뀌므로 고정 ÷16을 추천한다(`docs/SIGNAL_CHECK.md`). 팀 확정 전이다.
 - TemporalId와 QP는 cv_reader에서 나오지 않는다. NAL 헤더와 HM 디코더 로그에서 읽는다.
 
 ## 환경 확인 결과 (2026-12-31, 합성 영상)
