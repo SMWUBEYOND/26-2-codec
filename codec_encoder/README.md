@@ -2,7 +2,7 @@
 
 HEVC 영상에서 Motion Vector(MV), Residual, Metadata를 뽑아 프레임당 8개의 Codec Token을 만드는 모듈이다.
 
-> **상태 (2026-12-31):** HM 18.0 인코딩과 cv_reader 추출을 합성 영상과 Pilot 영상 전체(299프레임)로 확인했고, 공통 Metadata, 해상도 비교, MV·Residual 값 검증까지 마쳤다. 실제 신호를 인코더에 연결하는 일, 512차원 설정, 학습은 아직 하지 않았다.
+> **상태 (2027-01-01):** HM 18.0 인코딩과 cv_reader 추출을 합성 영상과 Pilot 영상 전체(299프레임)로 확인했고, 공통 Metadata, 해상도 비교, MV·Residual 값 검증, 실제 신호의 인코더 연결(CPU, 512·2048차원)까지 마쳤다. GPU 측정과 학습은 아직 하지 않았다.
 
 ## 파일
 
@@ -23,6 +23,9 @@ HEVC 영상에서 Motion Vector(MV), Residual, Metadata를 뽑아 프레임당 8
 | `check_signals.py` | MV·Residual을 정답과 비교 | 7개 항목 통과 |
 | `analyze_signals.py` | 분포와 정규화 비교, 그림 | Pilot 448 |
 | `docs/SIGNAL_CHECK.md` | 신호 검증 결과와 정규화 추천 | |
+| `run_encoder.py` | 전체 프레임 → `codec_features.pt`, `codec_valid_mask.pt` | Pilot 448, 2048·512차원 |
+| `check_encoder.py` | 출력이 명세서와 맞는지 검사 | 두 설정 모두 9개 항목 통과 |
+| `docs/GPU_MEASURE.md` | RTX 3060 측정 방법 | 측정 전 |
 | `compare_gop_modes.py` | Closed GOP 방식 비교 | Pilot 96프레임 |
 | `check_qwen3vl.py` | Qwen3-VL-2B 구조와 토큰 연결 확인 | transformers 5.20.2. 팀 버전 4.57.6에서는 미실행 |
 | `docs/DELTA_ENCODER_SPEC.md` | 인코더 사양과 논문 근거 | |
@@ -51,6 +54,13 @@ Metadata 추출과 검사:
 ```bash
 docker run --rm -v "${PWD}:/work" -w /work/codec_encoder beyond-codec python extract_metadata.py /work/outputs/pilot_224 /work/data/pilot/xd9PcJ52osNgWGHa.mp4 /work/outputs/share_metadata_224 --video-id xd9PcJ52osNgWGHa
 docker run --rm -v "${PWD}:/work" -w /work/codec_encoder beyond-codec python check_metadata.py /work/outputs/share_metadata_224 --encoded /work/outputs/pilot_224 --video /work/data/pilot/xd9PcJ52osNgWGHa.mp4
+```
+
+Codec Encoder 실행과 검사 (`--dim 2048`도 가능):
+
+```bash
+docker run --rm -v "${PWD}:/work" -w /work/codec_encoder beyond-codec python run_encoder.py /work/outputs/pilot_448 /work/outputs/meta_448 /work/outputs/encoder_512 --dim 512
+docker run --rm -v "${PWD}:/work" -w /work/codec_encoder beyond-codec python check_encoder.py /work/outputs/encoder_512 /work/outputs/encoder_512/signals.npz /work/outputs/meta_448
 ```
 
 Docker 없이 개별로 실행할 때:
@@ -88,14 +98,15 @@ RGB `residual`은 색 변환을 거친 값이라 쓰지 않는다.
 
 ### 인코더
 
-| | 현재 | 목표 (공통 Interface v1.0) |
-|---|---|---|
-| MV 입력 | `[B, 4, 224, 224]` | 같음 |
-| Residual 입력 | `[B, 1, 224, 224]` | 같음 |
-| 출력 | `[B, 8, 2048]` float32 | `codec_features [F, 8, 512]` bfloat16 |
-| Mask | 없음 | `codec_valid_mask [F, 8]` bool |
+| | 형식 (공통 Interface v1.0) |
+|---|---|
+| MV 입력 | `[B, 4, 224, 224]`, 224 기준 화소 단위 |
+| Residual 입력 | `[B, 1, 224, 224]`, 128을 뺀 값 |
+| 출력 | `codec_features [F, 8, D]` bfloat16, D = 512(팀 후보) 또는 2048 |
+| Mask | `codec_valid_mask [F, 8]` bool |
 
-토큰 순서는 0~3 Motion, 4~7 Residual이다. 파라미터는 2048차원 설정에서 14.65M이다.
+토큰 순서는 0~3 Motion, 4~7 Residual이다. 행 번호는 `frame_id`다. I-frame의 Motion 자리는 Mask가 False이고 값은 0이다.
+Pilot에서는 299×8 = 2,392개 중 2,352개가 유효하다. 파라미터는 512차원 14.80M(폭 180), 2048차원 14.65M(폭 162)이다.
 
 ## cv_reader 수정 내역
 
@@ -109,9 +120,11 @@ RGB `residual`은 색 변환을 거친 값이라 쓰지 않는다.
 ## 알려진 한계
 
 - Residual이 uint8이라 ±128 근처를 넘는 값은 잘린다. Pilot 448에서 B 100만 화소 중 4개, I 76개라 그대로 쓴다.
-- 인코더가 입력을 float32로 고정해, 가중치를 bfloat16으로 바꾸면 dtype이 맞지 않는다.
-- 224×224 변환, MV 크기 보정, Validity Mask가 아직 없다.
-- 인코더에는 아직 min-max 정규화가 들어 있다. 움직임 0이 0이 아닌 값으로 바뀌므로 고정 ÷16을 추천한다(`docs/SIGNAL_CHECK.md`). 팀 확정 전이다.
+- 인코더 가중치는 학습 전 임의 초기값이다. 지금의 `codec_features.pt`는 연결 확인용이다.
+- **Motion 분기는 움직임이 화면의 어디에서 일어났는지 구별하지 못한다.** 논문에 위치 임베딩 설명이 없어 넣지 않았기 때문이다. 패치 줄을 뒤집어도 Motion 토큰이 같다(차이 6e-07). 위치 임베딩 추가를 추천하며 팀 결정이 필요하다.
+- 정규화는 추천안(MV ÷16, Residual ÷128)을 쓴다. 팀 확정 전이다. 논문의 min-max는 설정으로 남겨 두었다.
+- 블록 단위 L0/L1 Mask는 만들지만 인코더 입력에는 넣지 않는다.
+- GPU 메모리와 시간은 아직 재지 않았다(`docs/GPU_MEASURE.md`).
 - TemporalId와 QP는 cv_reader에서 나오지 않는다. NAL 헤더와 HM 디코더 로그에서 읽는다.
 
 ## 환경 확인 결과 (2026-12-31, 합성 영상)

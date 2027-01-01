@@ -49,6 +49,11 @@ class DeltaEncoderConfig:
     # 0 이 아니면 MLP·Transformer 를 이 폭으로 돌리고 마지막에 Linear(inner_dim → d) 로 투영한다.
     # 근거: d = 1152 로는 1층·FFN 없이도 24.3M 라서 논문의 "< 15M" 을 만족할 수 없음 (DELTA_ENCODER_SPEC.md 5절).
 
+    # ----- [추천안, 팀 확인 필요] 입력 정규화 (docs/SIGNAL_CHECK.md) -----
+    mv_norm: str = "minmax"       # "minmax" = 논문, "fixed" = mv_scale 로 나누기 (움직임 0 이 항상 0)
+    mv_scale: float = 16.0        # fixed 일 때만. 16 이면 1.0 = 패치 한 칸 이동 (224 기준 화소 MV)
+    res_scale: float = 1.0        # 잔차를 나눌 값. 1 = 조정 없음(기존), 128 = 회의 후보 A
+
     @property
     def width(self) -> int:
         return self.inner_dim or self.d
@@ -79,6 +84,17 @@ def config_qwen3vl_2b(mv_channels: int = 4) -> "DeltaEncoderConfig":
     ResNet 첫 conv 가 3→1채널이 되어 파라미터 6,272개 감소 (공식 계산: 14,651,666).
     """
     return DeltaEncoderConfig(d=2048, mv_channels=mv_channels, res_channels=1, inner_dim=162, mlp_hidden=162)
+
+
+def config_codec(d: int = 512, mv_norm: str = "fixed") -> "DeltaEncoderConfig":
+    """실제 신호 연결용: MV 4채널 + Residual Y, 고정 정규화(MV ÷16, Residual ÷128).
+
+    d=2048 : config_qwen3vl_2b 와 같은 구조(폭 162). 연결을 먼저 확인하는 용도.
+    d=512  : 팀 후보 D_enc. 15M 미만인 9의 배수 최대 폭 180 (공식 계산은 DELTA_ENCODER_SPEC.md).
+    """
+    width = {2048: 162, 512: 180}[d]
+    return DeltaEncoderConfig(d=d, mv_channels=4, res_channels=1, inner_dim=width, mlp_hidden=width,
+                              mv_norm=mv_norm, res_scale=128.0)
 
 
 # ---------------------------------------------------------------------------
@@ -177,6 +193,8 @@ class MotionBranch(nn.Module):
     def __init__(self, cfg: DeltaEncoderConfig):
         super().__init__()
         self.cfg = cfg
+        if cfg.mv_norm not in ("minmax", "fixed"):
+            raise ValueError(f"unknown mv_norm: {cfg.mv_norm}")
         in_dim = cfg.patch * cfg.patch * cfg.mv_channels  # [논문] 16² × 2 (우리 설계안이면 16² × 4)
         act = {"gelu": nn.GELU(), "relu": nn.ReLU()}[cfg.mlp_act]
         # [논문] "a lightweight two-layer MLP with shared weights is applied independently to each patch"
@@ -191,7 +209,10 @@ class MotionBranch(nn.Module):
     def forward(self, mv):  # mv: (B, C, H, W), H·W 는 16의 배수
         p = self.cfg.patch
         B, C, H, W = mv.shape
-        x = minmax_to_unit(mv.float(), self.cfg.minmax_scope)
+        # 정규화는 float32 로 계산하고, 그 뒤 가중치 dtype(예: bfloat16)에 맞춘다
+        x = mv.float() / self.cfg.mv_scale if self.cfg.mv_norm == "fixed" else \
+            minmax_to_unit(mv.float(), self.cfg.minmax_scope)
+        x = x.to(self.mlp[0].weight.dtype)
         # [논문] "patchify ... into non-overlapping 16 × 16 blocks", 각 패치를 벡터로 펼침
         x = x.unfold(2, p, p).unfold(3, p, p)                      # (B, C, H/16, W/16, 16, 16)
         x = x.permute(0, 2, 3, 4, 5, 1).reshape(B, (H // p) * (W // p), p * p * C)
@@ -229,6 +250,7 @@ def build_truncated_resnet18(in_ch: int, grid_mode: str, pretrained: bool) -> nn
 class ResidualBranch(nn.Module):
     def __init__(self, cfg: DeltaEncoderConfig):
         super().__init__()
+        self.scale = cfg.res_scale
         self.backbone = build_truncated_resnet18(cfg.res_channels, cfg.resnet_grid_mode, cfg.resnet_pretrained)
         w = cfg.width
         # [미기재] ResNet-18 출력 512채널 → Transformer 폭으로 바꾸는 층. 논문은 차원 변환 방법을 적지 않았다.
@@ -239,7 +261,7 @@ class ResidualBranch(nn.Module):
         self.out = nn.Linear(w, cfg.d) if w != cfg.d else nn.Identity()  # [팀 결정] 폭 축소 시에만
 
     def forward(self, res):  # res: (B, C, H, W)
-        f = self.backbone(res.float())                 # (B, 512, H/16, W/16) 또는 /32
+        f = self.backbone((res.float() / self.scale).to(self.proj.weight.dtype))  # (B, 512, H/16, W/16) 또는 /32
         f = f.flatten(2).transpose(1, 2)               # (B, H_G·W_G, 512)
         return self.out(self.xformer(self.proj(f)))    # (B, K_δ, d)
 
