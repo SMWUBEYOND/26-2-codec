@@ -2,7 +2,7 @@
 
 HEVC 영상에서 Motion Vector(MV), Residual, Metadata를 뽑아 프레임당 8개의 Codec Token을 만드는 모듈이다.
 
-> **상태 (2027-01-01):** HM 18.0 인코딩과 cv_reader 추출을 합성 영상과 Pilot 영상 전체(299프레임)로 확인했고, 공통 Metadata, 해상도 비교, MV·Residual 값 검증, 실제 신호의 인코더 연결(CPU, 512·2048차원)까지 마쳤다. GPU 측정과 학습은 아직 하지 않았다.
+> **상태 (2027-01-01):** HM 18.0 인코딩과 cv_reader 추출을 합성 영상과 Pilot 영상 전체(299프레임)로 확인했고, 공통 Metadata, 해상도 비교, MV·Residual 값 검증, 실제 신호의 인코더 연결(CPU, 512·2048차원)까지 마쳤다. RTX 3060 측정과 학습은 아직 하지 않았다.
 
 ## 파일
 
@@ -25,7 +25,7 @@ HEVC 영상에서 Motion Vector(MV), Residual, Metadata를 뽑아 프레임당 8
 | `docs/SIGNAL_CHECK.md` | 신호 검증 결과와 정규화 추천 | |
 | `run_encoder.py` | 전체 프레임 → `codec_features.pt`, `codec_valid_mask.pt` | Pilot 448, 2048·512차원 |
 | `check_encoder.py` | 출력이 명세서와 맞는지 검사 | 두 설정 모두 9개 항목 통과 |
-| `docs/GPU_MEASURE.md` | RTX 3060 측정 방법 | 측정 전 |
+| `docs/GPU_MEASURE.md` | RTX 3060 측정 방법, Kaggle T4 참고 결과 | 3060 측정 전 |
 | `compare_gop_modes.py` | Closed GOP 방식 비교 | Pilot 96프레임 |
 | `check_qwen3vl.py` | Qwen3-VL-2B 구조와 토큰 연결 확인 | transformers 5.20.2. 팀 버전 4.57.6에서는 미실행 |
 | `docs/DELTA_ENCODER_SPEC.md` | 인코더 사양과 논문 근거 | |
@@ -124,7 +124,7 @@ Pilot에서는 299×8 = 2,392개 중 2,352개가 유효하다. 파라미터는 5
 - **Motion 분기는 움직임이 화면의 어디에서 일어났는지 구별하지 못한다.** 논문에 위치 임베딩 설명이 없어 넣지 않았기 때문이다. 패치 줄을 뒤집어도 Motion 토큰이 같다(차이 6e-07). 위치 임베딩 추가를 추천하며 팀 결정이 필요하다.
 - 정규화는 추천안(MV ÷16, Residual ÷128)을 쓴다. 팀 확정 전이다. 논문의 min-max는 설정으로 남겨 두었다.
 - 블록 단위 L0/L1 Mask는 만들지만 인코더 입력에는 넣지 않는다.
-- GPU 메모리와 시간은 아직 재지 않았다(`docs/GPU_MEASURE.md`).
+- RTX 3060에서는 아직 재지 않았다. Kaggle T4에서 299프레임을 한 번에 학습하면 인코더만 11.2 GiB다(`docs/GPU_MEASURE.md`).
 - TemporalId와 QP는 cv_reader에서 나오지 않는다. NAL 헤더와 HM 디코더 로그에서 읽는다.
 
 ## 환경 확인 결과 (2026-12-31, 합성 영상)
