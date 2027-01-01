@@ -2,7 +2,7 @@
 
 Codec Token `[F, 8, 512]`과 Metadata를 받아 프레임 사이의 관계를 처리하는 모듈이다.
 
-> **상태 (2027-01-01):** Metadata 전처리와 참조 그래프를 만들고, 더미 데이터와 Pilot 영상의 `codec_metadata.json`으로 확인했다. 실제 `codec_metadata.pt`, `block_refs.npz`, GPU에서는 아직 실행하지 않았다.
+> **상태 (2027-01-01):** Metadata 전처리, 참조 그래프, Attention 입력 확인 코드를 만들고, 더미 데이터와 Pilot 영상의 `codec_metadata.json`으로 확인했다. Codec Feature는 더미만 썼다. 실제 `codec_metadata.pt`, `block_refs.npz`, Encoder 출력으로는 아직 실행하지 않았다.
 
 ## 파일
 
@@ -10,8 +10,10 @@ Codec Token `[F, 8, 512]`과 Metadata를 받아 프레임 사이의 관계를 �
 |---|---|---|
 | `modules/metadata.py` | Metadata 읽기, 정렬, 검사, GOP 구분, Padding, 더미 생성 | 구현 |
 | `modules/reference_graph.py` | 블록 참조를 프레임 단위로 집계, 참조 그래프 `[F, F]` 생성 | 구현 |
+| `modules/attention_inputs.py` | 토큰 Mask `[F, 8]`, 더미 Feature, 입력 확인, 토큰 단위 참조 Mask | 구현 |
 | `tests/test_metadata.py` | Metadata 테스트 | 통과 |
 | `tests/test_reference_graph.py` | 참조 그래프 테스트 | 더미와 실제 JSON 통과 |
+| `tests/test_attention_inputs.py` | Attention 입력 테스트 | 더미 Feature로 통과 |
 | `docs/` | 입력 형식 확인, 실제 참조 사례, 논문 비교 | |
 
 Attention 모듈은 구조를 공동 설계에서 정한 뒤 추가한다.
@@ -35,9 +37,21 @@ Python 3.12, torch 2.15.0에서 확인했다. `temporal_attention` 폴더에서 
 python -m tests.test_metadata
 python -m tests.test_reference_graph
 python -m tests.test_reference_graph ../data/share_metadata_224   # 실제 HM 결과
+python -m tests.test_attention_inputs ../data/share_metadata_224/codec_metadata.json
 ```
 
 `data/`는 Git에서 제외된다. 폴더에 `codec_metadata.pt`와 `block_refs.npz`가 있으면 JSON과 같은지도 비교한다. `block_refs.npz`를 읽을 때만 numpy가 필요하다.
+
+## 참조 그래프를 토큰 Attention에 쓰는 방식
+
+참조 그래프는 프레임 단위이고 Attention은 토큰 단위다. 프레임 i가 j를 참조하면 i의 모든 토큰이 j의 모든 유효 토큰과 연결된다고 본다.
+
+| 방식 | 내용 | 상태 |
+|---|---|---|
+| Hard Mask | 자기 프레임과 참조한 프레임의 토큰만 본다 | `token_attention_mask`로 구현 |
+| Soft Bias | 모든 토큰을 보되 참조한 프레임에 학습 가능한 점수를 더한다 | 미구현 |
+
+Pilot 영상에서 I-frame의 Motion 토큰을 빼면 유효 토큰은 2,352개다. Hard Mask에서는 전체 토큰 쌍의 1.1%만 서로 볼 수 있다. 어느 방식을 쓸지는 공동 설계에서 정한다.
 
 ## 주의
 
